@@ -62,7 +62,7 @@ public partial class Spawner : Node3D
 	public override void _PhysicsProcess(double delta)
 	{
 		// Check total enemy count in the "Enemy" group every frame
-		if (GetTree().GetNodeCountInGroup("Enemy") < 150)
+		if (GetTree().GetNodeCountInGroup("Enemy") < 155)
 		{
 			canSpawn = true;
 		}

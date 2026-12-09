@@ -2,333 +2,398 @@ using Godot;
 
 public partial class Slot : PanelContainer
 {
-	private Item _item;
-	private Timer _cooldownTimer;
-	private TextureProgressBar _bgCooldownBar;
-	private TextureProgressBar _iconCooldownBar;
-	private Label _nameLabel;
-	private Label _levelLabel;
+    private Item _item;
+    private Timer _cooldownTimer;
+    private TextureProgressBar _bgCooldownBar;
+    private TextureProgressBar _iconCooldownBar;
+    private Label _nameLabel;
+    private Label _levelLabel;
+    private Control _labelContainer;
+    private Weapon _subscribedWeapon;
+    private int _lastLevel = -1;
 
-	[Export]
-	public Item Item
-	{
-		get => _item;
-		set
-		{
-			if (_item is Weapon previousWeapon && previousWeapon.Slot == this && previousWeapon != value)
-			{
-				previousWeapon.Slot = null;
-			}
+    [Export]
+    public Item Item
+    {
+        get => _item;
+        set
+        {
+            if (_item is Weapon previousWeapon && previousWeapon.Slot == this && previousWeapon != value)
+            {
+                previousWeapon.Slot = null;
+            }
 
-			_item = value;
-			UpdateLabels();
+            _item = value;
+            UpdateLabels();
 
-			if (_item == null)
-			{
-				var emptyIcon = GetNodeOrNull<TextureRect>("%IconSlot");
-				if (emptyIcon != null) emptyIcon.Texture = null;
+            if (_item == null)
+            {
+                UnsubscribeLevelChanged();
 
-				if (_cooldownTimer != null)
-					_cooldownTimer.Stop();
+                var emptyIcon = GetNodeOrNull<TextureRect>("%IconSlot");
+                if (emptyIcon != null) emptyIcon.Texture = null;
 
-				SetCooldownValue(0.0);
-				return;
-			}
+                if (_cooldownTimer != null)
+                    _cooldownTimer.Stop();
 
-			var iconRect = GetNodeOrNull<TextureRect>("%IconSlot");
-			if (iconRect != null) iconRect.Texture = _item.Icon;
+                SetCooldownValue(0.0);
+                return;
+            }
 
-			Player player = FindPlayer(this);
+            var iconRect = GetNodeOrNull<TextureRect>("%IconSlot");
+            if (iconRect != null) iconRect.Texture = _item.Icon;
 
-			if (_item is Weapon weapon)
-			{
-				weapon.Slot = this;
-				SyncCooldownState(weapon);
+            Player player = FindPlayer(this);
 
-				if (player != null)
-				{
-					player.EquippedWeapon = weapon;
-				}
-			}
-			else
-			{
-				if (_cooldownTimer != null)
-					_cooldownTimer.Stop();
+            if (_item is Weapon weapon)
+            {
+                weapon.Slot = this;
+                SubscribeLevelChanged(weapon);
+                SyncCooldownState(weapon);
 
-				SetCooldownValue(0.0);
-			}
-		}
-	}
+                if (player != null)
+                {
+                    player.EquippedWeapon = weapon;
+                }
+            }
+            else
+            {
+                UnsubscribeLevelChanged();
 
-	public override void _Ready()
-	{
-		ClipContents = false;
+                if (_cooldownTimer != null)
+                    _cooldownTimer.Stop();
 
-		_cooldownTimer = GetNodeOrNull<Timer>("%Cooldown");
-		_bgCooldownBar = GetNodeOrNull<TextureProgressBar>("TextureRect/BgCooldownBar");
-		_iconCooldownBar = GetNodeOrNull<TextureProgressBar>("%IconSlot/IconCooldownBar");
+                SetCooldownValue(0.0);
+            }
+        }
+    }
 
-		EnsureLabels();
-		UpdateLabels();
+    public override void _Ready()
+    {
+        ClipContents = false;
 
-		ConfigureBar(_bgCooldownBar);
-		ConfigureBar(_iconCooldownBar);
+        _cooldownTimer = GetNodeOrNull<Timer>("%Cooldown");
+        _bgCooldownBar = GetNodeOrNull<TextureProgressBar>("TextureRect/BgCooldownBar");
+        _iconCooldownBar = GetNodeOrNull<TextureProgressBar>("%IconSlot/IconCooldownBar");
 
-		if (_cooldownTimer != null)
-		{
-			_cooldownTimer.OneShot = false;
-			_cooldownTimer.Timeout += OnCooldownTimeout;
+        EnsureLabels();
+        UpdateLabels();
 
-			if (_item is Weapon weapon)
-			{
-				weapon.Slot = this;
-				SyncCooldownState(weapon);
-			}
-			else
-			{
-				_cooldownTimer.Stop();
-				SetCooldownValue(0.0);
-			}
-		}
-		else if (_item is Weapon weapon)
-		{
-			weapon.Slot = this;
-			SetCooldownValue(0.0);
-		}
-	}
+        ConfigureBar(_bgCooldownBar);
+        ConfigureBar(_iconCooldownBar);
 
-	private Control _labelContainer;
+        if (_cooldownTimer != null)
+        {
+            _cooldownTimer.OneShot = false;
+            _cooldownTimer.Timeout += OnCooldownTimeout;
 
-	private void EnsureLabels()
-	{
-		if (_labelContainer == null)
-		{
-			_labelContainer = new Control
-			{
-				Name = "LabelContainer",
-				TopLevel = true,
-				MouseFilter = MouseFilterEnum.Ignore
-			};
-			AddChild(_labelContainer);
-		}
+            if (_item is Weapon weapon)
+            {
+                weapon.Slot = this;
+                SubscribeLevelChanged(weapon);
+                SyncCooldownState(weapon);
+            }
+            else
+            {
+                _cooldownTimer.Stop();
+                SetCooldownValue(0.0);
+            }
+        }
+        else if (_item is Weapon weapon)
+        {
+            weapon.Slot = this;
+            SubscribeLevelChanged(weapon);
+            SetCooldownValue(0.0);
+        }
+    }
 
-		_nameLabel = GetNodeOrNull<Label>("%NameLabel") ?? _labelContainer.GetNodeOrNull<Label>("NameLabel");
-		if (_nameLabel == null)
-		{
-			_nameLabel = new Label
-			{
-				Name = "NameLabel",
-				HorizontalAlignment = HorizontalAlignment.Center,
-				VerticalAlignment = VerticalAlignment.Top,
-				MouseFilter = MouseFilterEnum.Ignore,
-				AutowrapMode = TextServer.AutowrapMode.Off,
-				ClipText = false
-			};
-			_nameLabel.AddThemeFontSizeOverride("font_size", 22);
-			_labelContainer.AddChild(_nameLabel);
-		}
+    public override void _ExitTree()
+    {
+        UnsubscribeLevelChanged();
 
-		_levelLabel = GetNodeOrNull<Label>("%LevelLabel") ?? _labelContainer.GetNodeOrNull<Label>("LevelLabel");
-		if (_levelLabel == null)
-		{
-			_levelLabel = new Label
-			{
-				Name = "LevelLabel",
-				HorizontalAlignment = HorizontalAlignment.Center,
-				VerticalAlignment = VerticalAlignment.Top,
-				MouseFilter = MouseFilterEnum.Ignore,
-				AutowrapMode = TextServer.AutowrapMode.Off,
-				ClipText = false
-			};
-			_levelLabel.AddThemeFontSizeOverride("font_size", 18);
-			_labelContainer.AddChild(_levelLabel);
-		}
+        if (_cooldownTimer != null)
+            _cooldownTimer.Timeout -= OnCooldownTimeout;
 
-		Resized += PositionLabels;
-		GetTree().ProcessFrame += PositionLabels;
-		PositionLabels();
-	}
+        if (GetTree() != null)
+            GetTree().ProcessFrame -= PositionLabels;
+    }
 
-	private void PositionLabels()
-	{
-		if (!IsInsideTree() || _labelContainer == null)
-			return;
+    // --- Level changed subscription ---
 
-		_labelContainer.GlobalPosition = GlobalPosition;
+    private void SubscribeLevelChanged(Weapon weapon)
+    {
+        if (_subscribedWeapon == weapon)
+            return;
 
-		const float horizontalOffset = 40f;
-		const float verticalOffset = -16f;
-		float baseTop = (Size.Y > 0f ? Size.Y + 2f : 24f) + verticalOffset;
+        UnsubscribeLevelChanged();
 
-		if (_nameLabel != null)
-		{
-			float nameWidth = Mathf.Max(_nameLabel.Size.X, _nameLabel.GetMinimumSize().X);
-			float nameX = (Size.X - nameWidth) * 0.5f + horizontalOffset;
-			_nameLabel.Position = new Vector2(nameX, baseTop);
-		}
+        _subscribedWeapon = weapon;
 
-		if (_levelLabel != null)
-		{
-			float levelWidth = Mathf.Max(_levelLabel.Size.X, _levelLabel.GetMinimumSize().X);
-			float levelX = (Size.X - levelWidth) * 0.5f + horizontalOffset;
-			float levelY = (_nameLabel != null && _nameLabel.Visible ? _nameLabel.Position.Y : baseTop) + 20f;
-			_levelLabel.Position = new Vector2(levelX, levelY);
-		}
-	}
+        if (_subscribedWeapon != null)
+            _subscribedWeapon.LevelChanged += OnWeaponLevelChanged;
+    }
 
-	private void UpdateLabels()
-	{
-		if (_nameLabel != null)
-		{
-			string title = _item?.Title;
-			_nameLabel.Text = title ?? string.Empty;
-			_nameLabel.Visible = !string.IsNullOrEmpty(title);
-			_nameLabel.ResetSize();
-		}
+    private void UnsubscribeLevelChanged()
+    {
+        if (_subscribedWeapon != null)
+        {
+            _subscribedWeapon.LevelChanged -= OnWeaponLevelChanged;
+            _subscribedWeapon = null;
+        }
+    }
 
-		if (_levelLabel != null)
-		{
-			if (_item == null)
-			{
-				_levelLabel.Text = string.Empty;
-				_levelLabel.Visible = false;
-			}
-			else
-			{
-				int level = GetItemLevel(_item);
-				_levelLabel.Text = $"Lv. {level}";
-				_levelLabel.Visible = true;
-			}
-			_levelLabel.ResetSize();
-		}
+    private void OnWeaponLevelChanged()
+    {
+        UpdateLabels();
+    }
 
-		PositionLabels();
-	}
+    // --- Labels ---
 
-	private static int GetItemLevel(Item item)
-	{
-		if (item == null)
-			return 1;
+    private void EnsureLabels()
+    {
+        if (_labelContainer == null)
+        {
+            _labelContainer = new Control
+            {
+                Name = "LabelContainer",
+                TopLevel = true,
+                MouseFilter = MouseFilterEnum.Ignore
+            };
+            AddChild(_labelContainer);
+        }
 
-		// Replace or extend if your Item class defines Level / CurrentLevel directly
-		var prop = item.GetType().GetProperty("Level") ?? item.GetType().GetProperty("CurrentLevel");
-		if (prop != null && prop.PropertyType == typeof(int))
-		{
-			return Mathf.Max(1, (int)prop.GetValue(item));
-		}
+        _nameLabel = GetNodeOrNull<Label>("%NameLabel") ?? _labelContainer.GetNodeOrNull<Label>("NameLabel");
+        if (_nameLabel == null)
+        {
+            _nameLabel = new Label
+            {
+                Name = "NameLabel",
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Top,
+                MouseFilter = MouseFilterEnum.Ignore,
+                AutowrapMode = TextServer.AutowrapMode.Off,
+                ClipText = false
+            };
+            _nameLabel.AddThemeFontSizeOverride("font_size", 22);
+            _labelContainer.AddChild(_nameLabel);
+        }
 
-		return 1;
-	}
+        _levelLabel = GetNodeOrNull<Label>("%LevelLabel") ?? _labelContainer.GetNodeOrNull<Label>("LevelLabel");
+        if (_levelLabel == null)
+        {
+            _levelLabel = new Label
+            {
+                Name = "LevelLabel",
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Top,
+                MouseFilter = MouseFilterEnum.Ignore,
+                AutowrapMode = TextServer.AutowrapMode.Off,
+                ClipText = false
+            };
+            _levelLabel.AddThemeFontSizeOverride("font_size", 18);
+            _labelContainer.AddChild(_levelLabel);
+        }
 
-	private static bool HasCooldown(Weapon weapon) => weapon != null && weapon.Cooldown > 0f;
+        Resized += PositionLabels;
+        GetTree().ProcessFrame += PositionLabels;
+        PositionLabels();
+    }
 
-	private void SyncCooldownState(Weapon weapon)
-	{
-		if (!HasCooldown(weapon))
-		{
-			if (_cooldownTimer != null)
-				_cooldownTimer.Stop();
+    private void PositionLabels()
+    {
+        if (!IsInsideTree() || _labelContainer == null)
+            return;
 
-			SetCooldownValue(0.0);
-			return;
-		}
+        _labelContainer.GlobalPosition = GlobalPosition;
 
-		if (_cooldownTimer != null)
-		{
-			_cooldownTimer.WaitTime = Mathf.Max(0.05f, weapon.Cooldown);
-			_cooldownTimer.Start();
-		}
-	}
+        const float horizontalOffset = 40f;
+        const float verticalOffset = -16f;
+        float baseTop = (Size.Y > 0f ? Size.Y + 2f : 24f) + verticalOffset;
 
-	private void ConfigureBar(TextureProgressBar bar)
-	{
-		if (bar == null)
-			return;
+        if (_nameLabel != null)
+        {
+            float nameWidth = Mathf.Max(_nameLabel.Size.X, _nameLabel.GetMinimumSize().X);
+            float nameX = (Size.X - nameWidth) * 0.5f + horizontalOffset;
+            _nameLabel.Position = new Vector2(nameX, baseTop);
+        }
 
-		bar.MinValue = 0;
-		bar.MaxValue = 1;
-		bar.Step = 0.001;
-		bar.FillMode = (int)TextureProgressBar.FillModeEnum.CounterClockwise;
-		bar.Value = 0;
-		bar.Visible = false;
-	}
+        if (_levelLabel != null)
+        {
+            float levelWidth = Mathf.Max(_levelLabel.Size.X, _levelLabel.GetMinimumSize().X);
+            float levelX = (Size.X - levelWidth) * 0.5f + horizontalOffset;
+            float levelY = (_nameLabel != null && _nameLabel.Visible ? _nameLabel.Position.Y : baseTop) + 20f;
+            _levelLabel.Position = new Vector2(levelX, levelY);
+        }
+    }
 
-	public override void _PhysicsProcess(double delta)
-	{
-		if (_item is Weapon weapon && !GetTree().Paused)
-		{
-			weapon.Update(delta);
-		}
-	}
+    private void UpdateLabels()
+    {
+        if (_nameLabel != null)
+        {
+            string title = _item?.Title;
+            _nameLabel.Text = title ?? string.Empty;
+            _nameLabel.Visible = !string.IsNullOrEmpty(title);
+            _nameLabel.ResetSize();
+        }
 
-	public override void _Process(double delta)
-	{
-		if (_cooldownTimer == null || _item is not Weapon weapon || !HasCooldown(weapon))
-		{
-			SetCooldownValue(0.0);
-			return;
-		}
+        if (_levelLabel != null)
+        {
+            if (_item == null)
+            {
+                _levelLabel.Text = string.Empty;
+                _levelLabel.Visible = false;
+                _lastLevel = -1;
+            }
+            else
+            {
+                int level = GetItemLevel(_item);
+                _levelLabel.Text = $"Lv. {level}";
+                _levelLabel.Visible = true;
+                _lastLevel = level;
+            }
+            _levelLabel.ResetSize();
+        }
 
-		if (_cooldownTimer.IsStopped() || _cooldownTimer.WaitTime <= 0f)
-		{
-			SetCooldownValue(0.0);
-			return;
-		}
+        PositionLabels();
+    }
 
-		double remainingRatio = Mathf.Clamp(_cooldownTimer.TimeLeft / _cooldownTimer.WaitTime, 0.0, 1.0);
-		SetCooldownValue(remainingRatio > 0.001 ? remainingRatio : 0.0);
-	}
+    private static int GetItemLevel(Item item)
+    {
+        if (item is Weapon weapon)
+            return Mathf.Max(1, weapon.Level);
 
-	private void SetCooldownValue(double ratio)
-	{
-		bool showBar = _item is Weapon weapon && HasCooldown(weapon) && ratio > 0.001;
-		double clampedValue = showBar ? ratio : 0.0;
+        var prop = item.GetType().GetProperty("Level") ?? item.GetType().GetProperty("CurrentLevel");
+        if (prop != null && prop.PropertyType == typeof(int))
+        {
+            return Mathf.Max(1, (int)prop.GetValue(item));
+        }
 
-		if (_bgCooldownBar != null)
-		{
-			_bgCooldownBar.Value = clampedValue;
-			_bgCooldownBar.Visible = showBar;
-		}
+        return 1;
+    }
 
-		if (_iconCooldownBar != null)
-		{
-			_iconCooldownBar.Value = clampedValue;
-			_iconCooldownBar.Visible = showBar;
-		}
-	}
+    // --- Cooldown handling ---
 
-	private Player FindPlayer(Node node)
-	{
-		Node current = node;
-		while (current != null)
-		{
-			if (current is Player p)
-				return p;
-			current = current.GetParent();
-		}
-		return null;
-	}
+    private static bool HasCooldown(Weapon weapon) => weapon != null && weapon.Cooldown > 0f;
 
-	private void OnCooldownTimeout()
-	{
-		if (_item is not Weapon weapon)
-			return;
+    private void SyncCooldownState(Weapon weapon)
+    {
+        if (!HasCooldown(weapon))
+        {
+            if (_cooldownTimer != null)
+                _cooldownTimer.Stop();
 
-		if (!HasCooldown(weapon))
-		{
-			if (_cooldownTimer != null)
-				_cooldownTimer.Stop();
-			SetCooldownValue(0.0);
-			return;
-		}
+            SetCooldownValue(0.0);
+            return;
+        }
 
-		if (_cooldownTimer != null)
-			_cooldownTimer.WaitTime = Mathf.Max(0.05f, weapon.Cooldown);
+        if (_cooldownTimer != null)
+        {
+            _cooldownTimer.WaitTime = Mathf.Max(0.05f, weapon.Cooldown);
+            _cooldownTimer.Start();
+        }
+    }
 
-		Player player = FindPlayer(this);
-		if (player != null)
-		{
-			weapon.Activate(player, player.NearestEnemy, GetTree());
-		}
-	}
+    private void ConfigureBar(TextureProgressBar bar)
+    {
+        if (bar == null)
+            return;
+
+        bar.MinValue = 0;
+        bar.MaxValue = 1;
+        bar.Step = 0.001;
+        bar.FillMode = (int)TextureProgressBar.FillModeEnum.CounterClockwise;
+        bar.Value = 0;
+        bar.Visible = false;
+    }
+
+    public override void _PhysicsProcess(double delta)
+    {
+        if (_item is Weapon weapon && !GetTree().Paused)
+        {
+            weapon.Update(delta);
+        }
+    }
+
+    public override void _Process(double delta)
+    {
+        // Safety net: catches level changes that bypass the event
+        // (e.g. external systems mutating weapon.Level directly).
+        if (_item != null)
+        {
+            int level = GetItemLevel(_item);
+            if (level != _lastLevel)
+            {
+                UpdateLabels();
+                return; // UpdateLabels already set _lastLevel
+            }
+        }
+
+        if (_cooldownTimer == null || _item is not Weapon weapon || !HasCooldown(weapon))
+        {
+            SetCooldownValue(0.0);
+            return;
+        }
+
+        if (_cooldownTimer.IsStopped() || _cooldownTimer.WaitTime <= 0f)
+        {
+            SetCooldownValue(0.0);
+            return;
+        }
+
+        double remainingRatio = Mathf.Clamp(_cooldownTimer.TimeLeft / _cooldownTimer.WaitTime, 0.0, 1.0);
+        SetCooldownValue(remainingRatio > 0.001 ? remainingRatio : 0.0);
+    }
+
+    private void SetCooldownValue(double ratio)
+    {
+        bool showBar = _item is Weapon weapon && HasCooldown(weapon) && ratio > 0.001;
+        double clampedValue = showBar ? ratio : 0.0;
+
+        if (_bgCooldownBar != null)
+        {
+            _bgCooldownBar.Value = clampedValue;
+            _bgCooldownBar.Visible = showBar;
+        }
+
+        if (_iconCooldownBar != null)
+        {
+            _iconCooldownBar.Value = clampedValue;
+            _iconCooldownBar.Visible = showBar;
+        }
+    }
+
+    private Player FindPlayer(Node node)
+    {
+        Node current = node;
+        while (current != null)
+        {
+            if (current is Player p)
+                return p;
+            current = current.GetParent();
+        }
+        return null;
+    }
+
+    private void OnCooldownTimeout()
+    {
+        if (_item is not Weapon weapon)
+            return;
+
+        if (!HasCooldown(weapon))
+        {
+            if (_cooldownTimer != null)
+                _cooldownTimer.Stop();
+            SetCooldownValue(0.0);
+            return;
+        }
+
+        if (_cooldownTimer != null)
+            _cooldownTimer.WaitTime = Mathf.Max(0.05f, weapon.Cooldown);
+
+        Player player = FindPlayer(this);
+        if (player != null)
+        {
+            weapon.Activate(player, player.NearestEnemy, GetTree());
+        }
+    }
 }

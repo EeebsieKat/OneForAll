@@ -1,5 +1,6 @@
 using Godot;
 using Godot.Collections;
+using System;
 
 [GlobalClass]
 public partial class Weapon : Item
@@ -21,6 +22,13 @@ public partial class Weapon : Item
 
 	public Slot Slot { get; set; }
 
+	public event Action LevelChanged;
+
+	public void LevelUp()
+	{
+		Level++;
+		LevelChanged?.Invoke();
+	}
 	public Weapon()
 	{
 		ProjectileNode = GD.Load<PackedScene>("res://Scenes/Projectile.tscn");
